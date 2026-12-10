@@ -2,6 +2,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from ODEplotter import ODE, SolutionAnimator
+from ODEplotter.utils.types import Line3D
 
 
 plt.rc("axes3d", mouserotationstyle="azel")
@@ -23,19 +24,19 @@ class LorenzAttractor(ODE):
             dy = x * (rho - z) - y
             dz = x * y - beta * z
             return np.array((dx, dy, dz))
-        
+
         super().__init__(derivative)
 
     def get_lines_and_initial_conditions(self, ax, num_points_per_fixed_point, variance=20.0, **plot_kwargs):
-        lines = ax.plot(*([] for _ in range(3 * 2 * num_points_per_fixed_point)), marker=".", markevery=[-1], **plot_kwargs)
-        
+        lines: list[Line3D] = ax.plot(*([] for _ in range(3 * 2 * num_points_per_fixed_point)), marker=".", markevery=[-1], **plot_kwargs)  # type: ignore
+
         oranges = plt.get_cmap("autumn")
         blues = plt.get_cmap("winter")
         for line in lines[0::2]:
             line.set_color(oranges(np.random.random() * 0.6))
         for line in lines[1::2]:
             line.set_color(blues(np.random.random() * 0.4 + 0.2))
-        
+
         # Generate points around [0, 0, 0]
         points = np.random.multivariate_normal(np.zeros(3), np.identity(3) * variance, 2 * num_points_per_fixed_point)
         # Move them to be centered on the fixed points

@@ -208,12 +208,11 @@ class SolutionAnimator:
                 t_steps.append(ts)
                 y_steps.append(ys)
 
-            updated_artists = flattened_once(
-                update_function(t_steps[solution_index], y_steps[solution_index])
-                for update_function, solution_index in self.update_functions
-            )
+            updated_artists = []
+            for update_function, solution_index in self.update_functions:
+                updated_artists.extend(update_function(t_steps[solution_index], y_steps[solution_index]))
             for no_solution_update_function in self.no_solution_update_functions:
-                updated_artists.extend(no_solution_update_function(time_span[-1:]))
+                updated_artists.extend(no_solution_update_function(time_span[1:]))
 
             return updated_artists
 
@@ -265,7 +264,8 @@ class SolutionAnimator:
         def interval_update_function(interval_index: int) -> list[Artist]:
             if paused_indices[interval_index]:
                 return []
-            updated_artists: list[Artist] = []
+            
+            updated_artists = []
             # Update with the exact points first, then one interpolated value
             for update_function, solution_index in self.update_functions:
                 updated_artists.extend(
@@ -284,10 +284,10 @@ class SolutionAnimator:
 
         return interval_update_function
 
-    def __get_virtual_time_update_function(self, t_start: Time, t_end: Time, steps_per_frame: int = 1, load: bool = True):
+    def __get_virtual_time_update_function(self, t_start: Time, t_end: Time, speed: float = 1.0, load: bool = True):
         """Internal update function that takes a fixed number of steps per frame.
 
-        Update function that, without regard for actual t values, updates steps_per_frame steps per frame.
+        Update function that, without regard for actual t values, updates `speed` steps per frame.
         Only the first animated solution is rendered, which is often undesirable, but has the benefit of
         showing the process of adaptive-step methods better.
         """
@@ -296,21 +296,21 @@ class SolutionAnimator:
 
         if t_end != np.inf:
             if load:
-                solution.load_until(t_end)
+                solution.load_until(t_end, ignore_stopiteration=True)
             max_index = len(solution.ts)
-            frames = range(max_index // steps_per_frame)
+            frames = range(int(max_index // speed))
         else:
             max_index = None
             frames = count()
-        index_offset = int(np.searchsorted(np.array(solution.ts), t_start))
+        index_offset = int(np.searchsorted(solution.ts_array, t_start))
 
         def virtual_time_update_function(frame: int) -> list[Artist]:
-            start_index = index_offset + frame * steps_per_frame
-            end_index = start_index + steps_per_frame
+            start_index = index_offset + frame * speed
+            end_index = start_index + speed
             if max_index is not None:
                 end_index = min(end_index, max_index)
 
-            new_ts, new_ys = solution.get_arrays(start_index, end_index, load=load)
+            new_ts, new_ys = solution.get_arrays(int(start_index), int(end_index), load=load)
 
             updated_artists = list(update_function(new_ts, new_ys))
             for no_solution_update_function in self.no_solution_update_functions:
@@ -341,7 +341,6 @@ class SolutionAnimator:
         pauses: list[tuple[Time, Time]] = [],
         load: bool = True,
         real_time: bool = True,
-        steps_per_frame: int = 1,
         repeat: bool = True,
         repeat_delay: int = 2000,
         blit: bool = False,
@@ -369,7 +368,7 @@ class SolutionAnimator:
         fps : int (default: 30)
             How many frames to draw per second.
         speed : float (default: 1.0)
-            How many time units pass per second. Not used if `real_time` is false.
+            How many time units pass per second. If `real_time` is False, this is instead how many solution points are taken per frame.
         pauses : list of tuples like (pause_time, pause_duration)
             List of times and durations of pauses that will be included in the rendered animation.
         load : bool (default: True)
@@ -377,8 +376,6 @@ class SolutionAnimator:
         real_time : bool (default: True)
             If false, animates with a fixed number of steps per frame, instead of a fixed amount of time per frame. Only
             animates the first solution.
-        steps_per_frame : int (default: 1)
-            How many solution points are included in the animation per frame. Only used if `real_time` is false.
         repeat : bool (default: True)
             Whether to repeat the animation when it ends.
         repeat_delay : int (default: 2000)
@@ -398,8 +395,8 @@ class SolutionAnimator:
         # Check for errors
         if t_end <= t_start:
             raise ValueError("t_end must be greater than t_start")
-        if steps_per_frame < 1:
-            raise ValueError("steps_per_frame must be positive")
+        if not real_time and speed <= 0:
+            raise ValueError("speed must be positive when animating in not-real time.")
         if filename is not None:
             if t_end == np.inf:
                 raise ValueError("Cannot save gif when t_end=np.inf")
@@ -416,7 +413,7 @@ class SolutionAnimator:
                 frames, t_intervals = self.__get_interval_steps(t_start, t_end, time_step_per_frame, fps, pauses)
                 main_update_function = self.__get_interval_update_function(t_intervals, load)
         else:
-            frames, main_update_function = self.__get_virtual_time_update_function(t_start, t_end, steps_per_frame, load)
+            frames, main_update_function = self.__get_virtual_time_update_function(t_start, t_end, speed, load)
 
         main_init_function = self.__get_init_function(t_start)
 
@@ -444,7 +441,8 @@ class SolutionAnimator:
 
         If fps is not None, it emulates the behaviour of animating with t_end=np.inf. It then
         uses fps, speed, and steps_per_frame to animate the interpolated points. Otherwise if
-        fps is None, it only animates the exact points, without interpolating."""
+        fps is None, it only animates the exact points, without interpolating.
+        """
         # Initialize all
         self.__get_init_function(t_start)()
         # Update all

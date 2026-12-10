@@ -1,6 +1,6 @@
 import numpy as np
 
-from typing import Callable, Any
+from typing import Callable
 from .types import Time, Vector
 from .norms import jit_two_norm
 

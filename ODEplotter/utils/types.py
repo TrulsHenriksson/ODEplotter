@@ -70,16 +70,16 @@ def to_time(val: Any) -> Time:
     try:
         return float(val)
     except TypeError:
-        raise TypeError(f'Cannot cast {type(val)} to Time') from None
+        raise TypeError(f'Cannot cast {type(val).__name__} to Time') from None
     except ValueError:
         raise ValueError(f'Cannot convert value to Time: {val}') from None
 
 def is_time(val: Any) -> TypeIs[Time]:
     """Return whether `val` is a valid `Time`.
 
-    Valid `Time`s are either `float` or `np.floating`.
+    Valid `Time`s are either `float`, `int`, or `np.floating`.
     """
-    return isinstance(val, (float, np.floating))
+    return isinstance(val, (float, int, np.floating))
 
 
 def to_time_array(val: Any, copy: bool = False) -> TimeArray:
@@ -92,7 +92,7 @@ def to_time_array(val: Any, copy: bool = False) -> TimeArray:
     except ValueError as e:
         raise ValueError(f'Could not cast value to array: {val}') from e
     if not isinstance(val, (np.ndarray, list, tuple)) and not np.issubdtype(val_arr.dtype, np.number):
-        raise TypeError(f'Cannot cast {type(val)} to TimeArray')
+        raise TypeError(f'Cannot cast {type(val).__name__} to TimeArray')
     if not np.issubdtype(val_arr.dtype, np.floating):
         if np.can_cast(val_arr, np.float64, 'safe'):
             val_arr = val_arr.astype(np.float64)
@@ -124,7 +124,7 @@ def to_vector(val: Any, copy: bool = False) -> Vector:
     except TypeError as e:
         raise TypeError(f"Cannot not cast object of type {type(val).__name__} to VectorArray") from e
     if not isinstance(val, (np.ndarray, list, tuple)) and not np.issubdtype(val_arr.dtype, np.number):
-        raise TypeError(f"Cannot cast {type(val)} to Vector")
+        raise TypeError(f"Cannot cast {type(val).__name__} to Vector")
     if not np.issubdtype(val_arr.dtype, np.inexact):
         if np.can_cast(val_arr, np.float64, "safe"):
             val_arr = val_arr.astype(np.float64)
@@ -163,7 +163,7 @@ def to_vector_array(val: Any, vector_shape: tuple[int, ...] | None = None, copy:
         raise TypeError(f"Cannot not cast object of type {type(val).__name__} to VectorArray") from e
     # Normalize np.dtype
     if not isinstance(val, (np.ndarray, list, tuple)) and not np.issubdtype(val_arr.dtype, np.number):
-        raise TypeError(f'Cannot cast {type(val)} to VectorArray')
+        raise TypeError(f'Cannot cast {type(val).__name__} to VectorArray')
     if not np.issubdtype(val_arr.dtype, np.inexact):
         if np.can_cast(val_arr, np.float64, 'safe'):
             val_arr = val_arr.astype(np.float64)
@@ -215,7 +215,7 @@ def to_weight_array(val: Any, copy: bool = False) -> WeightArray:
     except ValueError as e:
         raise ValueError(f'Could not cast value to array: {val}') from e
     if not isinstance(val, (np.ndarray, list, tuple)) and not np.issubdtype(val_arr.dtype, np.number):
-        raise TypeError(f'Cannot cast {type(val)} to WeightArray')
+        raise TypeError(f'Cannot cast {type(val).__name__} to WeightArray')
     if not np.issubdtype(val_arr.dtype, np.floating):
         if np.can_cast(val_arr, np.float64, 'safe'):
             val_arr = val_arr.astype(np.float64)

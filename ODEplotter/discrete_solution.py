@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 from itertools import pairwise
 from numba import jit
 
-from typing import overload, Literal, Generator, Sequence, Callable
+from typing import overload, Literal, Sequence, Callable, Iterator
 from .utils.types import *
 
 
@@ -18,10 +18,9 @@ def interp_nd(x: TimeArray, xp: TimeArray, fp: VectorArray) -> VectorArray:
     after = np.minimum(x_indices, len(xp) - 1)
     before = np.maximum(x_indices - 1, 0)
 
-    numerators = x - xp[before]
     denominators = xp[after] - xp[before]
     denominators[denominators == 0.0] = 1.0  # Set to 1 to not divide by zero
-    fractions = numerators / denominators
+    fractions = (x - xp[before]) / denominators
 
     # Transpose to broadcast against the first axis
     interpolated_fp = (1 - fractions) * fp[before].T + fractions * fp[after].T
@@ -34,15 +33,15 @@ def pack(index: int | tuple[int, ...]) -> tuple[int, ...]:
 
 
 class DiscreteSolution:
-    point_gen: Generator[SolutionPoint]
+    solution_points: Iterator[tuple[Time, Vector]]
     ts: list[Time]
     ys: list[Vector]
     t0: Time
     y0: Vector
     y_shape: tuple[int, ...]
 
-    def __init__(self, point_gen: Generator[SolutionPoint]):
-        """Create a lazy discrete solution from a `SolutionPoint` generator.
+    def __init__(self, point_iterator: Iterator[tuple[Time, Vector]]):
+        """Create a lazy discrete solution from a `(Time, Vector)` iterator.
 
         A true solution to an initial value problem is a vector function `y(t)` where
         `y(t0) == y0`. This is approximated here by a linear interpolation between
@@ -53,49 +52,78 @@ class DiscreteSolution:
 
         Arguments
         ---------
-        point_gen : generator -> (Time, Vector)
-            Infinite iterator that returns (Time, Vector) pairs.
+        point_gen : Iterator[(Time, Vector)]
+            Iterator that returns (Time, Vector) pairs.
         """
-        self.point_gen = point_gen
+        self.solution_points = point_iterator
         # Lists! Only converted to numpy arrays when needed since those are immutable.
         self.ts: list[Time] = []
         self.ys: list[Vector] = []
+
         # Load the first point and save it
-        self.load()
+        try:
+            self.load()
+        except StopIteration:
+            raise ValueError("The point_iterator must yield at least one (t, y) pair") from None
         self.t0 = self.ts[0]
         self.y0 = self.ys[0]
         self.y_shape = self.y0.shape
 
     def __repr__(self) -> str:
-        return f'<DiscreteSolution with t0={self.t0}, y0={self.y0}>'
+        return f"<DiscreteSolution with t0={self.t0}, y0={self.y0}>"
 
-    def load(self, num: int = 1):
-        """Load (numerically solve for) `num` more points."""
+    @property
+    def ts_array(self):
+        return to_time_array(self.ts)
+
+    @property
+    def ys_array(self):
+        return to_vector_array(self.ys, self.y_shape)
+
+    def load(self, num: int = 1, *, ignore_stopiteration=False):
+        """Load (numerically solve for) `num` more points.
+
+        May raise `StopIteration`, unless `ignore_stopiteration` is `True`.
+        """
         if num <= 0:
             return
-        # Load num t, y values from point_gen and return True if it succeeded
-        new_points = [next(self.point_gen) for i in range(num)]
-        new_ts, new_ys = zip(*new_points)
-        self.ts.extend(new_ts)
-        self.ys.extend(new_ys)
 
-    def load_until(self, t: Time):
-        """Load (numerically solve for) points until the time `t` is reached."""
+        for i in range(num):
+            try:
+                new_t, new_y = next(self.solution_points)
+            except StopIteration as e:
+                if ignore_stopiteration:
+                    return
+                else:
+                    raise e
+            self.ts.append(new_t)
+            self.ys.append(new_y)
+
+    def load_until(self, t: Time, *, ignore_stopiteration=False):
+        """Load (numerically solve for) points until the time `t` is reached.
+
+        May raise `StopIteration`, unless `ignore_stopiteration` is `True`.
+        """
         if t == np.inf:
-            raise ValueError('Cannot load until infinity')
+            raise ValueError("Cannot load until infinity")
+
         new_t = self.ts[-1]
-        # TODO: Figure out how to make this more efficient. (It feels like it should be possible)
         while new_t < t:
-            new_t, new_y = next(self.point_gen)
+            try:
+                new_t, new_y = next(self.solution_points)
+            except StopIteration as e:
+                if ignore_stopiteration:
+                    return
+                else:
+                    raise e
             self.ts.append(new_t)
             self.ys.append(new_y)
 
     @overload
-    def __call__(self, t: Time, *, load: bool = True) -> Vector:
-        ...
+    def __call__(self, t: Time, *, load: bool = True) -> Vector: ...
     @overload
-    def __call__(self, t: Sequence[Time] | TimeArray, *, load: bool = True) -> VectorArray:
-        ...
+    def __call__(self, t: Sequence[Time] | TimeArray, *, load: bool = True) -> VectorArray: ...
+
     def __call__(self, t: Time | Sequence[Time] | TimeArray, *, load: bool = True) -> Vector | VectorArray:
         """Return the `y` value(s) from interpolating between the solution points.
 
@@ -112,7 +140,7 @@ class DiscreteSolution:
         """
         x = to_time_array(t)
         if load:
-            self.load_until(x[-1])
+            self.load_until(x[-1], ignore_stopiteration=True)
         xp = np.array(self.ts)
         fp = np.array(self.ys)
         result = interp_nd(x, xp, fp)
@@ -133,15 +161,14 @@ class DiscreteSolution:
         if start_index is None and end_index is None:
             return to_time_array(self.ts), to_vector_array(self.ys, self.y_shape)
         if load and end_index is not None:
-            self.load(end_index - len(self.ts))
+            self.load(end_index - len(self.ts), ignore_stopiteration=True)
         return to_time_array(self.ts[start_index:end_index]), to_vector_array(self.ys[start_index:end_index], self.y_shape)
 
     @overload
-    def __getitem__(self, idx: int) -> tuple[Time, Vector]:
-        ...
+    def __getitem__(self, idx: int) -> tuple[Time, Vector]: ...
     @overload
-    def __getitem__(self, idx: slice) -> tuple[TimeArray, VectorArray]:
-        ...
+    def __getitem__(self, idx: slice) -> tuple[TimeArray, VectorArray]: ...
+
     def __getitem__(self, idx: int | slice):
         """Convenience function to get the `(t, y)` points between given indices, or at a given index.
 
@@ -169,9 +196,9 @@ class DiscreteSolution:
         `(1, 2], (2, 5]` if `closed_side = "right"`).
         """
         if load:
-            self.load_until(t_intervals[-1])
-        ts_array = to_time_array(self.ts)
-        ys_array = to_vector_array(self.ys, self.y_shape)
+            self.load_until(t_intervals[-1], ignore_stopiteration=True)
+        ts_array = self.ts_array
+        ys_array = self.ys_array
         indices = np.searchsorted(ts_array, to_time_array(t_intervals), side=closed_side)
         return (
             [ts_array[before:after] for before, after in pairwise(indices)],
@@ -251,5 +278,5 @@ class DiscreteSolution:
         if ax is None:
             ax = plt.gca()
         xaxis = self.ts[:-1]
-        yaxis = np.diff(to_time_array(self.ts))
+        yaxis = np.diff(self.ts_array)
         return ax.semilogy(xaxis, yaxis, style, **plot_kwargs)[0]
