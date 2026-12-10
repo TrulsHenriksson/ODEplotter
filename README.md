@@ -6,10 +6,8 @@ This is a project designed to help visualize solutions to ODEs, by giving simple
 # Background
 An Ordinary Differential Equation (ODE) is an equation on the form
 $$
-\begin{cases}
-    \displaystyle\frac{\mathrm{d}y}{\mathrm{d}t}(t) = f(t, y(t)), \\[8pt]
-    y(t_{\text{start}}) = y_{\text{start}}
-\end{cases}
+\frac{\mathrm{d}y}{\mathrm{d}t}(t) = f(t, y(t)), \\[5pt]
+y(t_{\text{start}}) = y_{\text{start}}
 $$
 given a function $f: I\times\mathbb{R}^n \to \mathbb{R}^n$ and some initial condition $y_{\text{start}} \in \mathbb{R}^n$. A solution to an ODE is a function $y: I \to \mathbb{R}^n$ with domain $I = [t_{\text{start}}, t_{\text{end}}]$ that satisfies the differential equation and initial condition.
 
